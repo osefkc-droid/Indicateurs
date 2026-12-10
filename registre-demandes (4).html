@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Registre des demandes</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:860px;padding:16px;background:#f3f6f5;color:#16302b}
+section{background:#fff;border:1px solid #cfdcd8;border-radius:10px;padding:16px;margin-bottom:16px}
+h1{font-size:1.4rem}h2{font-size:1.05rem;margin-top:0}
+select,textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfdcd8;border-radius:8px}
+textarea{min-height:120px}#fields textarea{min-height:70px}td{vertical-align:top;white-space:pre-wrap}
+button{font:inherit;font-weight:600;padding:12px 18px;margin:8px 8px 0 0;border-radius:8px;border:1px solid #0b6e5f;background:#fff;color:#0b6e5f}
+button.main{background:#0b6e5f;color:#fff}
+label{display:block;font-size:.85rem;margin-top:8px}
+.warn{background:#fff1d9;color:#8a4b00;border-radius:8px;padding:10px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #cfdcd8}
+td button{padding:2px 8px;margin:0;font-size:.8rem}
+</style></head><body>
+<h1>Registre des demandes</h1>
+<section><h2>1. Dicter</h2>
+<p>Touchez la zone de texte puis le micro du clavier (sur Windows : touches Windows + H). <strong>Dites uniquement les initiales, jamais le nom complet.</strong></p>
+<textarea id="text" placeholder="Commencez par « demande », « visite », « entrée », « reprise » ou « sortie »"></textarea>
+<button class="main" id="go">Remplir la ligne</button><button id="manual">Saisir à la main</button>
+<p id="status" role="status"></p></section>
+<section id="review" hidden><h2>2. Vérifier</h2>
+<label>Onglet<select id="which"></select></label>
+<p id="warns" class="warn" hidden></p><div id="fields"></div>
+<button class="main" id="save">Enregistrer la ligne</button><button id="cancel">Annuler</button></section>
+<section><div id="tabs"></div>
+<div class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
+<p>Les lignes restent dans ce navigateur, sur cet appareil. Gardez aussi une copie de votre fichier ailleurs.</p></section>
+<section><h2>Mon fichier Excel</h2>
+<button class="main" id="open">Ouvrir mon fichier de référence</button><button id="seturl">Enregistrer ou changer son lien</button>
+<button id="link" hidden>Choisir le fichier à mettre à jour</button><button id="update" hidden>Mettre à jour mon Excel</button><button id="export">Télécharger une copie</button>
+<p id="filenote" role="status"></p></section>
+<script>
+/*PARSE*/
+const MOIS=["janvier","fevrier","mars","avril","mai","juin","juillet","aout","septembre","octobre","novembre","decembre"];
+const NB={un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,onze:11,douze:12,treize:13,quatorze:14,quinze:15,seize:16,vingt:20};
+// même longueur que l'original, pour découper le texte d'origine aux mêmes positions
+const plain=s=>s.normalize("NFC").replace(/[À-ÿ]/g,c=>c.normalize("NFD")[0]).replace(/’/g,"'").toLowerCase();
+const iso=(y,m,d)=>{const x=new Date(Date.UTC(y,m-1,d));return x.getUTCMonth()===m-1&&x.getUTCDate()===+d?x.toISOString().slice(0,10):""};
+function parse(raw,year){
+  const o=raw.normalize("NFC"),p=plain(o),r={dateDemande:"",initiales:"",orientation:"",typeAide:"",heures:"",dateDemarrage:"",financement:""};
+  const re=new RegExp("\\b(\\d{1,2})(?:er)?\\s+("+MOIS.join("|")+")(?:\\s+(\\d{4}))?|\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?","g");
+  for(const m of p.matchAll(re)){
+    const d=m[1]?iso(+(m[3]||year),MOIS.indexOf(m[2])+1,+m[1]):iso(+(m[6]||year),+m[5],+m[4]);
+    const start=/(demarr|debut|a partir|a compter)[^,.;]{0,25}$/.test(p.slice(0,m.index));
+    const k=start?"dateDemarrage":"dateDemande";if(!r[k])r[k]=d;
+  }
+  let m=p.match(/(\d+(?:[.,]\d+)?|\b(?:une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt))\s*(?:heures?\b|h(?![a-z]))(\s*et demie?|\s*30\b)?/);
+  if(m)r.heures=String((NB[m[1]]??parseFloat(m[1].replace(",",".")))+(m[2]?0.5:0));
+  const stop="(?=\\s*(?:,|;|\\btransmis|\\borient|\\badress|\\benvoy|\\bprescri|\\bpour\\b|\\bdemarr|\\bpar\\b|\\bdemande\\b|\\bcompte\\b|\\bsuite|\\bactions?\\b|\\bentree\\b|\\bsortie\\b|\\breprise\\b|\\bmotif\\b|\\btype\\b|\\bfinanc|\\ba\\s+(?:taux|partir|compter|domicile)|\\bhospitalis|\\bapres\\b|\\bdeced|\\bdeces\\b|\\bdemenag|\\ben\\s+(?:ehpad|raison)|\\bsuite\\b|\\ble\\s+\\d|\\bdate\\b|\\bvisite\\b|\\.\\s+\\w{3}|\\d|$))";
+  m=p.match(new RegExp("(?:\\b(?:monsieur|madame|mademoiselle|mme|mr|m\\.(?=\\s))|\\bbeneficiaire\\b|\\binitiales?\\b)\\s*:?\\s*(?:(?:monsieur|madame|mme|mr)\\s+)?(.+?)"+stop));
+  if(m){
+    const end=m.index+m[0].length,name=o.slice(end-m[1].length,end);
+    const parts=name.split(/[\s.\-]+/).filter(Boolean);
+    const letters=parts.length===1&&/^[A-Z]{2,3}$/.test(parts[0])?[...parts[0]]:parts.map(w=>w[0]);
+    r.initiales=letters.slice(0,3).map(c=>c.toUpperCase()+".").join("");
+  }
+  // initiales dites sans « Monsieur » ni « Madame » : « sortie de B.C », « pour M A », « chez XY »
+  if(r.initiales.length<4){
+    const lead="(?:\\b(?:sortie|entree|reprise|visite|pour|chez|de|beneficiaire|initiales?|monsieur|madame|mme|mr)\\b)\\s*:?\\s*(?:(?:de|d'|pour)\\s*)?";
+    const spaced=p.match(new RegExp(lead+"([b-z](?:\\s*[.\\-]\\s*|\\s+)[a-z](?![a-z'])\\.?|m(?:\\s*[.\\-]\\s*|\\s+)[a-z](?![a-z'])\\.?)"));
+    let found=spaced?spaced[1].replace(/[^a-z]/g,""):"";
+    if(!found)for(const g of o.matchAll(/(?:^|[\s,:'’])([A-Z]{2,3}|[A-Z]\s?\.\s?[A-Z]\.?|[A-Z][ -][A-Z](?![\p{L}'’]))(?![\p{L}])/gu)){
+      const t=g[1].replace(/[^A-Z]/g,"");
+      if(!["APA","PCH","CCAS","SSIAD","CLIC","CAF","MSA","HAD","EPS","RS","CR"].includes(t)){found=t;break}
+    }
+    if(found)r.initiales=[...found.toUpperCase()].map(c=>c+".").join("");
+  }
+  m=p.match(/(?:transmise? par|orientee? par|orientation|adressee? par|envoyee? par|prescripteur|prescrite? par)\s*:?\s*(.+?)(?=\s*(?:,|;|\.\s|\bpour\s+(?:\d|une?\b|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)|\b(?:\d+(?:[.,]\d+)?|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\s*(?:heures?\b|h(?![a-z]))|\bdemarr|\bfinancement|$))/);
+  if(m){const end=m.index+m[0].length;const s=o.slice(end-m[1].length,end).replace(/\.$/,"");r.orientation=s[0].toUpperCase()+s.slice(1)}
+  m=p.match(/(?:financement|finance par|prise? en charge par)\s*:?\s*(.+?)(?=\s*(?:,|;|\.\s|\.?$))/);
+  if(m){const end=m.index+m[0].length;r.financement=o.slice(end-m[1].length,end)}
+  else{m=p.match(/taux plein|plein tarif|\bapa\b|\bpch\b|\bcarsat\b|mutuelle|caisse de retraite|aide sociale/);if(m)r.financement=o.slice(m.index,m.index+m[0].length)}
+  if(r.financement)r.financement=/^(apa|pch|carsat)$/i.test(r.financement)?r.financement.toUpperCase():r.financement[0].toUpperCase()+r.financement.slice(1);
+  r.typeAide=aides(p);
+  return r;
+}
+const AIDES=[["Entretien du logement",/menage|entretien (?:du|de son) logement|repassage|entretien du linge/],["Aide à la toilette",/toilette/],["Aide aux repas",/repas/],["Courses",/\bcourses\b/],["Aide au lever / coucher",/\blever\b|\bcoucher\b/],["Accompagnement",/accompagnement/],["Garde de nuit",/garde de nuit/]];
+const aides=p=>AIDES.filter(a=>a[1].test(p)).map(a=>a[0]).join(", ");
+const cap=t=>t?t[0].toUpperCase()+t.slice(1):"";
+const clean=t=>cap(t.replace(/^[\s:,;.\-]+|[\s,;.\-]+$/g,""));
+// la dictée écrit parfois « entré », « entrer » ou « entre » pour « entrée »
+const norm=raw=>raw.normalize("NFC").replace(/^(\W*(?:(?:une|nouvelle)\s+)*)(?:entrée?s?|entrer|entre)(?![\p{L}])/iu,"$1entrée");
+function detect(raw){
+  const p=plain(norm(raw));
+  if(/^\W*(?:(?:une|nouvelle)\s+)*demande|demande de (?:service|prestation|intervention)/.test(p))return "demandes";
+  if(/^\W*(?:une\s+)?(?:type de )?visite|compte[ -]rendu/.test(p))return "visites";
+  if(/\b(?:entree|reprise|sortie)\b/.test(p))return "mouvements";
+  return /\bvisite/.test(p)?"visites":"demandes";
+}
+function parseVisite(raw,year){
+  const o=raw.normalize("NFC"),p=plain(o);
+  const marks=[["compteRendu",/compte[ -]rendu(?: de (?:la )?visite)?/],["suite",/suites? a donner/],["actions",/actions?(?: a mettre en (?:place|oeuvre))?\s*(?::|,|\bde\b)?/]];
+  const found=[];let from=0;
+  for(const [k,re] of marks){const m=p.slice(from).match(re);if(m){found.push([k,from+m.index,from+m.index+m[0].length]);from+=m.index+m[0].length}}
+  const header=o.slice(0,found.length?found[0][1]:o.length),h=plain(header),base=parse(header,year);
+  const r={dateVisite:base.dateDemande,typeVisite:"",initiales:base.initiales,compteRendu:"",suite:"",actions:""};
+  found.forEach(([k,,end],i)=>r[k]=clean(o.slice(end,i+1<found.length?found[i+1][1]:o.length)));
+  const m=h.match(/(?:type de visite\s*:?|\bvisite)\s*(.*?)(?=\s*(?:,|;|\.|\bchez\b|\bpour\b|\baupres\b|\bbeneficiaire|\ble\s+\d|\bmonsieur\b|\bmadame\b|\bmme\b|\bmr\b|$))/);
+  if(m){const end=m.index+m[0].length;r.typeVisite=cap(clean(header.slice(end-m[1].length,end)).replace(/^(?:de |d['’])/i,""))}
+  return r;
+}
+function parseMouvement(raw,year){
+  const o=norm(raw),p=plain(o),base=parse(o,year);
+  const s=p.match(/\b(entree|reprise|sortie)\b/);
+  const r={situation:s?{entree:"Entrée",reprise:"Reprise",sortie:"Sortie"}[s[1]]:"",initiales:base.initiales,date:base.dateDemande||base.dateDemarrage,motif:"",heures:base.heures};
+  const m=p.match(/(?:\bmotif\b(?: de (?:la )?sortie)?|pour cause de|en raison d[e'])\s*:?\s*(.+?)(?=\s*(?:,|;|\.\s|\b(?:\d+|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\s*(?:heures?\b|h(?![a-z]))|\ble\s+\d|$))/);
+  if(m){const end=m.index+m[0].length;r.motif=clean(o.slice(end-m[1].length,end))}
+  if(!r.motif&&r.situation==="Sortie"){
+    const found=[["Hospitalisation",/hospitalis/],["Décès",/\bdeces\b|\bdecedee?\b/],["Entrée en EHPAD",/ehpad|maison de retraite/],["Déménagement",/demenag/],["Changement de prestataire",/(?:change\w* de|autre) (?:prestataire|service|association)/],["Arrêt à la demande du bénéficiaire",/a (?:sa|la) demande|ne (?:souhaite|veut) plus/],["Raisons financières",/financi|trop cher/],["Amélioration de l'état de santé",/retour a l'autonomie|plus besoin|amelioration/]].find(x=>x[1].test(p));
+    if(found)r.motif=found[0];
+  }
+  return r;
+}
+/*END*/
+const TABS={
+ demandes:{nom:"Demande de service",key:"registre-demandes",date:"dateDemande",parse:parse,cols:[["dateDemande","Date de la demande","date"],["initiales","Initiales du bénéficiaire","text"],["orientation","Orientation (prescripteur)","text"],["typeAide","Type d'aide","text"],["heures","Heures par semaine","number"],["dateDemarrage","Date de démarrage","date"],["financement","Financement","text"]]},
+ visites:{nom:"Visites",key:"registre-visites",date:"dateVisite",parse:parseVisite,cols:[["dateVisite","Date de la visite","date"],["typeVisite","Type de visite","text"],["initiales","Bénéficiaire (initiales)","text"],["compteRendu","Compte rendu","long"],["suite","Suite à donner","long"],["actions","Actions à mettre en place","long"]]},
+ mouvements:{nom:"Entrées Reprises Sorties",key:"registre-mouvements",date:"date",parse:parseMouvement,cols:[["situation","Situation","choice"],["initiales","Bénéficiaire (initiales)","text"],["date","Date","date"],["motif","Motif de sortie","text"],["heures","Heures concernées","number"]]}
+};
+const $=id=>document.getElementById(id),KEY="registre-demandes";
+const data={};let stored=true,view="demandes",form="demandes";
+for(const t in TABS){try{data[t]=JSON.parse(localStorage.getItem(TABS[t].key))||[]}catch(e){data[t]=[];stored=false}}
+function keep(t){try{localStorage.setItem(TABS[t].key,JSON.stringify(data[t]));stored=true}catch(e){stored=false}}
+const total=()=>Object.values(data).reduce((n,r)=>n+r.length,0);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const values=()=>Object.fromEntries(TABS[form].cols.map(([k])=>[k,$("f_"+k).value.trim()]));
+const fr=s=>s?s.split("-").reverse().join("/"):"";
+function check(){
+  const v=values(),w=[],miss=TABS[form].cols.filter(([k])=>!v[k]&&!(k==="motif"&&v.situation!=="Sortie")).map(c=>c[1]);
+  if(miss.length)w.push("À compléter : "+miss.join(", ")+".");
+  if(v.dateDemarrage&&v.dateDemande&&v.dateDemarrage<v.dateDemande)w.push("Le démarrage est antérieur à la demande, vérifiez l'année.");
+  $("warns").textContent=w.join(" ");$("warns").hidden=!w.length;
+}
+function open_(t,v){
+  form=t;$("which").value=t;
+  $("fields").replaceChildren(...TABS[t].cols.map(([k,l,type])=>{
+    const lab=document.createElement("label"),i=document.createElement(type==="long"?"textarea":type==="choice"?"select":"input");
+    lab.textContent=l;i.id="f_"+k;
+    if(type==="choice")for(const o of ["","Entrée","Reprise","Sortie"])i.add(new Option(o||"Choisir",o));
+    else if(type!=="long")i.type=type;
+    if(type==="number")i.step="0.25";
+    i.value=v[k]||"";i.oninput=check;lab.append(i);return lab;
+  }));
+  $("review").hidden=false;check();
+}
+for(const t in TABS)$("which").add(new Option(TABS[t].nom,t));
+const analyse=t=>TABS[t].parse($("text").value.trim(),new Date().getFullYear());
+$("which").onchange=()=>{const t=$("which").value;open_(t,$("text").value.trim()?analyse(t):{})};
+$("go").onclick=()=>{if(!$("text").value.trim()){$("status").textContent="Dictez d'abord.";return}$("status").textContent="";const t=detect($("text").value),v=analyse(t);if(t==="visites"&&!v.dateVisite)v.dateVisite=today();open_(t,v)};
+$("manual").onclick=()=>open_(view,{});
+$("cancel").onclick=()=>$("review").hidden=true;
+$("save").onclick=()=>{
+  const v=values(),T=TABS[form];
+  if(!v.initiales||!v[T.date]||(form==="mouvements"&&!v.situation)){$("status").textContent="Il faut au moins les initiales, la date et, pour un mouvement, la situation.";return}
+  data[form].push(v);keep(form);view=form;render();sync();$("review").hidden=true;$("text").value="";
+  $("status").textContent=stored?"Ligne enregistrée dans « "+T.nom+" ».":"Ce navigateur ne conserve pas les données : téléchargez le fichier avant de fermer.";
+};
+function render(){
+  $("tabs").replaceChildren(...Object.keys(TABS).map(t=>{const b=document.createElement("button");b.textContent=TABS[t].nom+" ("+data[t].length+")";if(t===view)b.className="main";b.onclick=()=>{view=t;render()};return b}));
+  $("head").replaceChildren(...[...TABS[view].cols.map(c=>c[1]),""].map(l=>{const th=document.createElement("th");th.textContent=l;return th}));
+  const t=view;
+  $("body").replaceChildren(...data[t].map((r,n)=>{
+    const tr=document.createElement("tr");
+    for(const [k,,type] of TABS[t].cols){const td=document.createElement("td");td.textContent=type==="date"?fr(r[k]):r[k]||"";tr.append(td)}
+    const td=document.createElement("td"),b=document.createElement("button");b.textContent="Supprimer";
+    b.onclick=()=>{if(b.textContent!=="Confirmer"){b.textContent="Confirmer";return}data[t].splice(n,1);keep(t);render();sync()};
+    td.append(b);tr.append(td);return tr;
+  }));
+}
+const URLKEY="registre-lien";
+const getUrl=()=>{try{return localStorage.getItem(URLKEY)||""}catch(e){return ""}};
+function setUrl(){
+  const u=prompt("Collez le lien de votre fichier Excel (OneDrive, SharePoint ou Teams) :",getUrl());
+  if(u===null)return;
+  if(u.trim()&&!/^https:\/\//i.test(u.trim())){$("filenote").textContent="Le lien doit commencer par https://";return}
+  try{localStorage.setItem(URLKEY,u.trim());$("filenote").textContent="Lien enregistré."}catch(e){$("filenote").textContent="Impossible d'enregistrer le lien."}
+}
+$("seturl").onclick=setUrl;
+$("open").onclick=()=>{const u=getUrl();if(u)window.open(u,"_blank","noopener");else setUrl()};
+
+// Fabrique un vrai classeur .xlsx (archive ZIP sans compression)
+const enc=new TextEncoder();
+const crc=b=>{let c=~0;for(const x of b){c^=x;for(let i=0;i<8;i++)c=(c>>>1)^(0xEDB88320&-(c&1))}return ~c>>>0};
+function zip(files){
+  const out=[],dir=[];let off=0,size=0;
+  const head=a=>{const b=[];for(const [v,n] of a)for(let i=0;i<n;i++)b.push((v>>>(8*i))&255);return new Uint8Array(b)};
+  for(const [name,text] of files){
+    const n=enc.encode(name),d=enc.encode(text),c=crc(d);
+    const common=[[20,2],[0x800,2],[0,2],[0,2],[33,2],[c,4],[d.length,4],[d.length,4],[n.length,2],[0,2]];
+    const local=head([[0x04034b50,4],...common]);
+    const central=head([[0x02014b50,4],[20,2],...common,[0,2],[0,2],[0,2],[0,4],[off,4]]);
+    out.push(local,n,d);dir.push(central,n);off+=local.length+n.length+d.length;size+=central.length+n.length;
+  }
+  const end=head([[0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[off,4],[0,2]]);
+  return new Blob([...out,...dir,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+const esc=s=>String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+function xlsx(){
+  const txt=(v,st)=>`<c t="inlineStr" s="${st||0}"><is><t>${esc(v)}</t></is></c>`;
+  const cell=(v,t)=>{
+    if(!v)return "<c/>";
+    if(t==="date"){const [y,m,d]=v.split("-").map(Number);return `<c s="1"><v>${(Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5}</v></c>`}
+    return t==="number"?`<c><v>${Number(v)}</v></c>`:txt(v);
+  };
+  const sheet=t=>["<row>"+TABS[t].cols.map(c=>txt(c[1],2)).join("")+"</row>",...data[t].map(r=>"<row>"+TABS[t].cols.map(([k,,type])=>cell(r[k],type)).join("")+"</row>")].join("");
+  const ids=Object.keys(TABS);
+  const x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const main="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",pkg="http://schemas.openxmlformats.org/package/2006/relationships",ct="application/vnd.openxmlformats-officedocument.spreadsheetml.";
+  return zip([
+    ["[Content_Types].xml",`${x}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}sheet.main+xml"/>${ids.map((t,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${ct}worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="${ct}styles+xml"/></Types>`],
+    ["_rels/.rels",`${x}<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml",`${x}<workbook xmlns="${main}" xmlns:r="${rel}"><sheets>${ids.map((t,i)=>`<sheet name="${TABS[t].nom}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels",`${x}<Relationships xmlns="${pkg}">${ids.map((t,i)=>`<Relationship Id="rId${i+1}" Type="${rel}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId9" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml",`${x}<styleSheet xmlns="${main}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf numFmtId="164" applyNumberFormat="1"/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>`],
+    ...ids.map((t,i)=>[`xl/worksheets/sheet${i+1}.xml`,`${x}<worksheet xmlns="${main}"><cols><col min="1" max="7" width="28" customWidth="1"/></cols><sheetData>${sheet(t)}</sheetData></worksheet>`])
+  ]);
+}
+$("export").onclick=()=>{
+  if(!total()){$("filenote").textContent="Aucune ligne à télécharger.";return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(xlsx());
+  a.download="indicateurs.xlsx";document.body.append(a);a.click();a.remove();
+};
+render();
+
+// Mise à jour d'un même fichier Excel (Chrome et Edge sur ordinateur)
+let file=null,stamp=0;
+const note=t=>$("filenote").textContent=t;
+const store=mode=>new Promise((ok,ko)=>{const q=indexedDB.open(KEY,1);q.onupgradeneeded=()=>q.result.createObjectStore("f");q.onsuccess=()=>ok(q.result.transaction("f",mode).objectStore("f"));q.onerror=ko});
+async function remember(){try{(await store("readwrite")).put({file,stamp},"x")}catch(e){}}
+async function sync(){
+  if(!window.showSaveFilePicker)return;
+  if(!file){note("Aucun fichier Excel choisi : la ligne reste dans l'application.");return}
+  try{
+    if(await file.requestPermission({mode:"readwrite"})!=="granted"){note("Excel non mis à jour : autorisez l'accès au fichier.");return}
+    let current=null;try{current=await file.getFile()}catch(e){if(e.name!=="NotFoundError")throw e}
+    if(current&&current.size&&current.lastModified!==stamp&&!confirm("Le fichier « "+file.name+" » contient déjà des données ou a été modifié. Le remplacer par les "+total()+" ligne(s) de l'application ?")){note("Excel non modifié.");return}
+    const w=await file.createWritable();await w.write(xlsx());await w.close();
+    stamp=(await file.getFile()).lastModified;await remember();
+    note("« "+file.name+" » est à jour ("+total()+" ligne(s)).");
+  }catch(e){note("Excel non mis à jour. Fermez le fichier s'il est ouvert, puis touchez « Mettre à jour mon Excel ».")}
+}
+if(window.showSaveFilePicker){
+  $("link").hidden=$("update").hidden=false;
+  $("link").onclick=async()=>{
+    try{file=await showSaveFilePicker({suggestedName:"indicateurs.xlsx",types:[{description:"Excel",accept:{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":[".xlsx"]}}]})}catch(e){return}
+    stamp=0;await remember();await sync();
+  };
+  $("update").onclick=sync;
+  (async()=>{try{const q=(await store("readonly")).get("x");q.onsuccess=()=>{if(q.result){({file,stamp}=q.result);note("Fichier choisi : "+file.name)}}}catch(e){}})();
+}else note("Ce navigateur ne permet pas de mettre à jour un même fichier. Utilisez « Télécharger une copie ».");
+</script></body></html>
