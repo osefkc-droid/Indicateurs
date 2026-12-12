@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tableaux de suivi d'activité</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:860px;padding:16px 16px 90px;background:#f3f6f5;color:#16302b}
+section{background:#fff;border:1px solid #cfdcd8;border-radius:10px;padding:16px;margin-bottom:16px}
+h1{font-size:1.4rem}h2{font-size:1.05rem;margin-top:0}
+select,textarea,input{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid #cfdcd8;border-radius:8px}
+textarea{min-height:120px}#fields textarea{min-height:70px}td{vertical-align:top;white-space:pre-wrap}
+button{font:inherit;font-weight:600;padding:12px 18px;margin:8px 8px 0 0;border-radius:8px;border:1px solid #0b6e5f;background:#fff;color:#0b6e5f}
+button.main{background:#0b6e5f;color:#fff}
+label{display:block;font-size:.85rem;margin-top:8px}
+.warn{background:#fff1d9;color:#8a4b00;border-radius:8px;padding:10px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #cfdcd8}
+td button{padding:2px 8px;margin:0;font-size:.8rem}
+[hidden]{display:none!important}
+h3{font-size:1rem;margin:20px 0 4px}
+.muted{color:#586e69;font-size:.9rem;margin:4px 0}
+.ic{width:1.2em;height:1.2em;vertical-align:-.2em;margin-right:8px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.alert{display:flex;gap:12px;align-items:flex-start;background:#b3261e;color:#fff;border-radius:10px;padding:14px 16px;margin-bottom:16px;font-weight:700}
+.alert .ic{flex:none;width:1.6em;height:1.6em;margin:0}
+.star{color:#b3261e;font-weight:700}
+.bad{border-color:#b3261e!important;background:#fdecea}
+.note{border-radius:8px;padding:10px 12px;margin:12px 0 0;font-weight:600}
+.info{background:#fff1d9;color:#8a4b00}.ok{background:#dff3e8;color:#0b5a32}.err{background:#fdecea;color:#8c1d18}
+.toast{position:fixed;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));display:flex;gap:8px;justify-content:space-between;align-items:center;border-radius:10px;padding:12px 14px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.3);z-index:20}
+.toast button{margin:0;padding:4px 10px}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:30}
+#modal .box{background:#fff;border-radius:12px;padding:20px;max-width:440px;width:100%}
+#modal h2{margin:0 0 8px}
+</style></head><body>
+<h1>Tableaux de suivi d'activité</h1>
+<div class="alert" role="alert"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg><div>ATTENTION : téléchargez ou mettez à jour votre fichier Excel. Les données risquent de ne pas être conservées ici.</div></div>
+<section><h2>1. Dicter</h2>
+<p>Touchez la zone de texte puis le micro du clavier (sur Windows : touches Windows + H). <strong>Dites uniquement les initiales, jamais le nom complet.</strong></p>
+<textarea id="text" placeholder="Commencez par « demande », « visite », « entrée », « reprise » ou « sortie »"></textarea>
+<button class="main" id="go">Remplir la ligne</button><button id="manual">Saisir à la main</button>
+<p id="status" role="status"></p></section>
+<section id="review" hidden><h2>2. Vérifier</h2>
+<label>Onglet<select id="which"></select></label>
+<p class="muted"><span class="star">*</span> Champ obligatoire</p>
+<p id="warns" class="warn" hidden></p><div id="fields"></div>
+<button class="main" id="save">Enregistrer la ligne</button><button id="cancel">Annuler</button></section>
+<section><div id="tabs"></div>
+<div class="scroll"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
+<p>Les lignes restent dans ce navigateur, sur cet appareil. Gardez aussi une copie de votre fichier ailleurs.</p></section>
+<section><h2>Mon fichier Excel</h2>
+<p id="unsaved" class="note info" hidden></p>
+<button class="main" id="export"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3"/></svg>Télécharger mon fichier Excel</button>
+<button id="update" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>Mettre à jour mon Excel</button>
+<button id="link" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Choisir le fichier à mettre à jour</button>
+<p id="chosen" class="muted" hidden></p>
+<p id="closehint" class="muted" hidden><strong>Avant de mettre à jour, fermez le fichier Excel</strong> (dans Excel) : il ne peut pas être modifié s'il est ouvert.</p>
+<p id="filenote" role="status" hidden></p>
+<h3>Récupérer mes lignes</h3>
+<p class="muted">À utiliser si l'application est vide (données du navigateur effacées, nouveau téléphone) : les lignes d'un fichier Excel créé par cette application sont ajoutées, sans doublon.</p>
+<button id="import"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4l4 4M4 17v3h16v-3"/></svg>Reprendre les lignes d'un fichier Excel</button><input id="importfile" type="file" accept=".xlsx" hidden></section>
+<div id="toast" class="toast" role="status" hidden><span id="toasttext"></span><button id="toastx" aria-label="Fermer">✕</button></div>
+<div id="modal" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="mt"><h2 id="mt"></h2><p id="mp"></p><button class="main" id="mok">Valider</button><button id="mno">Annuler</button></div></div>
+<script>
+/*PARSE*/
+const MOIS=["janvier","fevrier","mars","avril","mai","juin","juillet","aout","septembre","octobre","novembre","decembre"];
+const NB={un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,onze:11,douze:12,treize:13,quatorze:14,quinze:15,seize:16,vingt:20};
+// même longueur que l'original, pour découper le texte d'origine aux mêmes positions
+const plain=s=>s.normalize("NFC").replace(/[À-ÿ]/g,c=>c.normalize("NFD")[0]).replace(/’/g,"'").toLowerCase();
+const iso=(y,m,d)=>{const x=new Date(Date.UTC(y,m-1,d));return x.getUTCMonth()===m-1&&x.getUTCDate()===+d?x.toISOString().slice(0,10):""};
+function parse(raw,year){
+  const o=raw.normalize("NFC"),p=plain(o),r={dateDemande:"",initiales:"",orientation:"",typeAide:"",heures:"",dateDemarrage:"",financement:""};
+  const re=new RegExp("\\b(\\d{1,2})(?:er)?\\s+("+MOIS.join("|")+")(?:\\s+(\\d{4}))?|\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?","g");
+  for(const m of p.matchAll(re)){
+    const d=m[1]?iso(+(m[3]||year),MOIS.indexOf(m[2])+1,+m[1]):iso(+(m[6]||year),+m[5],+m[4]);
+    const start=/(demarr|debut|a partir|a compter)[^,.;]{0,25}$/.test(p.slice(0,m.index));
+    const k=start?"dateDemarrage":"dateDemande";if(!r[k])r[k]=d;
+  }
+  let m=p.match(/(\d+(?:[.,]\d+)?|\b(?:une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingt))\s*(?:heures?\b|h(?![a-z]))(\s*et demie?|\s*30\b)?/);
+  if(m)r.heures=String((NB[m[1]]??parseFloat(m[1].replace(",",".")))+(m[2]?0.5:0));
+  const stop="(?=\\s*(?:,|;|\\btransmis|\\borient|\\badress|\\benvoy|\\bprescri|\\bpour\\b|\\bdemarr|\\bpar\\b|\\bdemande\\b|\\bcompte\\b|\\bsuite|\\bactions?\\b|\\bentree\\b|\\bsortie\\b|\\breprise\\b|\\bmotif\\b|\\btype\\b|\\bfinanc|\\ba\\s+(?:taux|partir|compter|domicile)|\\bhospitalis|\\bapres\\b|\\bdeced|\\bdeces\\b|\\bdemenag|\\ben\\s+(?:ehpad|raison)|\\bsuite\\b|\\ble\\s+\\d|\\bdate\\b|\\bvisite\\b|\\.\\s+\\w{3}|\\d|$))";
+  m=p.match(new RegExp("(?:\\b(?:monsieur|madame|mademoiselle|mme|mr|m\\.(?=\\s))|\\bbeneficiaire\\b|\\binitiales?\\b)\\s*:?\\s*(?:(?:monsieur|madame|mme|mr)\\s+)?(.+?)"+stop));
+  if(m){
+    const end=m.index+m[0].length,name=o.slice(end-m[1].length,end);
+    const parts=name.split(/[\s.\-]+/).filter(Boolean);
+    const letters=parts.length===1&&/^[A-Z]{2,3}$/.test(parts[0])?[...parts[0]]:parts.map(w=>w[0]);
+    r.initiales=letters.slice(0,3).map(c=>c.toUpperCase()+".").join("");
+  }
+  // initiales dites sans « Monsieur » ni « Madame » : « sortie de B.C », « pour M A », « chez XY »
+  if(r.initiales.length<4){
+    const lead="(?:\\b(?:sortie|entree|reprise|visite|pour|chez|de|beneficiaire|initiales?|monsieur|madame|mme|mr)\\b)\\s*:?\\s*(?:(?:de|d'|pour)\\s*)?";
+    const spaced=p.match(new RegExp(lead+"([b-z](?:\\s*[.\\-]\\s*|\\s+)[a-z](?![a-z'])\\.?|m(?:\\s*[.\\-]\\s*|\\s+)[a-z](?![a-z'])\\.?)"));
+    let found=spaced?spaced[1].replace(/[^a-z]/g,""):"";
+    if(!found)for(const g of o.matchAll(/(?:^|[\s,:'’])([A-Z]{2,3}|[A-Z]\s?\.\s?[A-Z]\.?|[A-Z][ -][A-Z](?![\p{L}'’]))(?![\p{L}])/gu)){
+      const t=g[1].replace(/[^A-Z]/g,"");
+      if(!["APA","PCH","CCAS","SSIAD","CLIC","CAF","MSA","HAD","EPS","RS","CR"].includes(t)){found=t;break}
+    }
+    if(found)r.initiales=[...found.toUpperCase()].map(c=>c+".").join("");
+  }
+  m=p.match(/(?:transmise? par|orientee? par|orientation|adressee? par|envoyee? par|prescripteur|prescrite? par)\s*:?\s*(.+?)(?=\s*(?:,|;|\.\s|\bpour\s+(?:\d|une?\b|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)|\b(?:\d+(?:[.,]\d+)?|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\s*(?:heures?\b|h(?![a-z]))|\bdemarr|\bfinancement|$))/);
+  if(m){const end=m.index+m[0].length;const s=o.slice(end-m[1].length,end).replace(/\.$/,"");r.orientation=s[0].toUpperCase()+s.slice(1)}
+  m=p.match(/(?:financement|finance par|prise? en charge par)\s*:?\s*(.+?)(?=\s*(?:,|;|\.\s|\.?$))/);
+  if(m){const end=m.index+m[0].length;r.financement=o.slice(end-m[1].length,end)}
+  else{m=p.match(/taux plein|plein tarif|\bapa\b|\bpch\b|\bcarsat\b|mutuelle|caisse de retraite|aide sociale/);if(m)r.financement=o.slice(m.index,m.index+m[0].length)}
+  if(r.financement)r.financement=/^(apa|pch|carsat)$/i.test(r.financement)?r.financement.toUpperCase():r.financement[0].toUpperCase()+r.financement.slice(1);
+  r.typeAide=aides(p);
+  return r;
+}
+const AIDES=[["Entretien du logement",/menage|entretien (?:du|de son) logement|repassage|entretien du linge/],["Aide à la toilette",/toilette/],["Aide aux repas",/repas/],["Courses",/\bcourses\b/],["Aide au lever / coucher",/\blever\b|\bcoucher\b/],["Accompagnement",/accompagnement/],["Garde de nuit",/garde de nuit/]];
+const aides=p=>AIDES.filter(a=>a[1].test(p)).map(a=>a[0]).join(", ");
+const cap=t=>t?t[0].toUpperCase()+t.slice(1):"";
+const clean=t=>cap(t.replace(/^[\s:,;.\-]+|[\s,;.\-]+$/g,""));
+// la dictée écrit parfois « entré », « entrer » ou « entre » pour « entrée »
+const norm=raw=>raw.normalize("NFC").replace(/^(\W*(?:(?:une|nouvelle)\s+)*)(?:entrée?s?|entrer|entre)(?![\p{L}])/iu,"$1entrée");
+function detect(raw){
+  const p=plain(norm(raw));
+  if(/^\W*(?:(?:une|nouvelle)\s+)*demande|demande de (?:service|prestation|intervention)/.test(p))return "demandes";
+  if(/^\W*(?:une\s+)?(?:type de )?visite|compte[ -]rendu/.test(p))return "visites";
+  if(/\b(?:entree|reprise|sortie)\b/.test(p))return "mouvements";
+  return /\bvisite/.test(p)?"visites":"demandes";
+}
+function parseVisite(raw,year){
+  const o=raw.normalize("NFC"),p=plain(o);
+  const marks=[["compteRendu",/compte[ -]rendu(?: de (?:la )?visite)?/],["suite",/suites? a donner/],["actions",/actions?(?: a mettre en (?:place|oeuvre))?\s*(?::|,|\bde\b)?/]];
+  const found=[];let from=0;
+  for(const [k,re] of marks){const m=p.slice(from).match(re);if(m){found.push([k,from+m.index,from+m.index+m[0].length]);from+=m.index+m[0].length}}
+  const header=o.slice(0,found.length?found[0][1]:o.length),h=plain(header),base=parse(header,year);
+  const r={dateVisite:base.dateDemande,typeVisite:"",initiales:base.initiales,compteRendu:"",suite:"",actions:""};
+  found.forEach(([k,,end],i)=>r[k]=clean(o.slice(end,i+1<found.length?found[i+1][1]:o.length)));
+  const m=h.match(/(?:type de visite\s*:?|\bvisite)\s*(.*?)(?=\s*(?:,|;|\.|\bchez\b|\bpour\b|\baupres\b|\bbeneficiaire|\ble\s+\d|\bmonsieur\b|\bmadame\b|\bmme\b|\bmr\b|$))/);
+  if(m){const end=m.index+m[0].length;r.typeVisite=cap(clean(header.slice(end-m[1].length,end)).replace(/^(?:de |d['’])/i,""))}
+  return r;
+}
+function parseMouvement(raw,year){
+  const o=norm(raw),p=plain(o),base=parse(o,year);
+  const s=p.match(/\b(entree|reprise|sortie)\b/);
+  const r={situation:s?{entree:"Entrée",reprise:"Reprise",sortie:"Sortie"}[s[1]]:"",initiales:base.initiales,date:base.dateDemande||base.dateDemarrage,motif:"",heures:base.heures};
+  const m=p.match(/(?:\bmotif\b(?: de (?:la )?sortie)?|pour cause de|en raison d[e'])\s*:?\s*(.+?)(?=\s*(?:,|;|\.\s|\b(?:\d+|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\s*(?:heures?\b|h(?![a-z]))|\ble\s+\d|$))/);
+  if(m){const end=m.index+m[0].length;r.motif=clean(o.slice(end-m[1].length,end))}
+  if(!r.motif&&r.situation==="Sortie"){
+    const found=[["Hospitalisation",/hospitalis/],["Décès",/\bdeces\b|\bdecedee?\b/],["Entrée en EHPAD",/ehpad|maison de retraite/],["Déménagement",/demenag/],["Changement de prestataire",/(?:change\w* de|autre) (?:prestataire|service|association)/],["Arrêt à la demande du bénéficiaire",/a (?:sa|la) demande|ne (?:souhaite|veut) plus/],["Raisons financières",/financi|trop cher/],["Amélioration de l'état de santé",/retour a l'autonomie|plus besoin|amelioration/]].find(x=>x[1].test(p));
+    if(found)r.motif=found[0];
+  }
+  return r;
+}
+/*END*/
+const TABS={
+ demandes:{nom:"Demande de service",key:"registre-demandes",date:"dateDemande",parse:parse,cols:[["dateDemande","Date de la demande","date",1],["initiales","Initiales du bénéficiaire","text",1],["orientation","Orientation (prescripteur)","text",1],["typeAide","Type d'aide","text",1],["heures","Heures par semaine","number",1],["dateDemarrage","Date de démarrage","date",1],["financement","Financement","text",1]]},
+ visites:{nom:"Visites",key:"registre-visites",date:"dateVisite",parse:parseVisite,cols:[["dateVisite","Date de la visite","date",1],["typeVisite","Type de visite","text",1],["initiales","Bénéficiaire (initiales)","text",1],["compteRendu","Compte rendu","long",1],["suite","Suite à donner","long",0],["actions","Actions à mettre en place","long",0]]},
+ mouvements:{nom:"Entrées Reprises Sorties",key:"registre-mouvements",date:"date",parse:parseMouvement,cols:[["situation","Situation","choice",1],["initiales","Bénéficiaire (initiales)","text",1],["date","Date","date",1],["motif","Motif de sortie","text","sortie"],["heures","Heures concernées","number",1]]}
+};
+const $=id=>document.getElementById(id),KEY="registre-demandes";
+const data={};let stored=true,view="demandes",form="demandes";
+for(const t in TABS){try{data[t]=JSON.parse(localStorage.getItem(TABS[t].key))||[]}catch(e){data[t]=[];stored=false}}
+function keep(t){try{localStorage.setItem(TABS[t].key,JSON.stringify(data[t]));stored=true}catch(e){stored=false}setUnsaved(unsaved+1)}
+const total=()=>Object.values(data).reduce((n,r)=>n+r.length,0);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const values=()=>Object.fromEntries(TABS[form].cols.map(([k])=>[k,$("f_"+k).value.trim()]));
+const fr=s=>s?s.split("-").reverse().join("/"):"";
+const stars={};
+const isReq=(r,v)=>r===1||(r==="sortie"&&v.situation==="Sortie");
+const missing=v=>TABS[form].cols.filter(([k,,,r])=>isReq(r,v)&&!v[k]);
+function check(){
+  const v=values(),w=[],miss=missing(v);
+  for(const [k,,,r] of TABS[form].cols){stars[k].hidden=!isReq(r,v);if(v[k])$("f_"+k).classList.remove("bad")}
+  if(miss.length)w.push("Champs obligatoires à compléter : "+miss.map(c=>c[1]).join(", ")+".");
+  if(v.dateDemarrage&&v.dateDemande&&v.dateDemarrage<v.dateDemande)w.push("Le démarrage est antérieur à la demande, vérifiez l'année.");
+  $("warns").textContent=w.join(" ");$("warns").hidden=!w.length;
+}
+function open_(t,v){
+  form=t;$("which").value=t;
+  $("fields").replaceChildren(...TABS[t].cols.map(([k,l,type])=>{
+    const lab=document.createElement("label"),i=document.createElement(type==="long"?"textarea":type==="choice"?"select":"input"),st=document.createElement("span");
+    st.className="star";st.textContent="*";st.setAttribute("aria-hidden","true");stars[k]=st;
+    lab.append(document.createTextNode(l+" "),st);i.id="f_"+k;
+    if(type==="choice")for(const o of ["","Entrée","Reprise","Sortie"])i.add(new Option(o||"Choisir",o));
+    else if(type!=="long")i.type=type;
+    if(type==="number")i.step="0.25";
+    i.value=v[k]||"";i.oninput=check;i.onchange=check;lab.append(i);return lab;
+  }));
+  $("review").hidden=false;check();
+}
+for(const t in TABS)$("which").add(new Option(TABS[t].nom,t));
+const analyse=t=>TABS[t].parse($("text").value.trim(),new Date().getFullYear());
+$("which").onchange=()=>{const t=$("which").value;open_(t,$("text").value.trim()?analyse(t):{})};
+$("go").onclick=()=>{if(!$("text").value.trim()){$("status").textContent="Dictez d'abord.";return}$("status").textContent="";const t=detect($("text").value),v=analyse(t);if(t==="visites"&&!v.dateVisite)v.dateVisite=today();open_(t,v)};
+$("manual").onclick=()=>open_(view,{});
+$("cancel").onclick=()=>$("review").hidden=true;
+$("save").onclick=()=>{
+  const v=values(),T=TABS[form];
+  const miss=missing(v);
+  if(miss.length){for(const c of miss)$("f_"+c[0]).classList.add("bad");check();$("f_"+miss[0][0]).focus();return}
+  data[form].push(v);keep(form);view=form;render();$("review").hidden=true;$("text").value="";
+  $("status").textContent=stored?"Ligne enregistrée dans « "+T.nom+" ». Pensez à télécharger ou mettre à jour votre fichier Excel.":"Ce navigateur ne conserve pas les données : téléchargez le fichier avant de fermer.";
+};
+function render(){
+  $("tabs").replaceChildren(...Object.keys(TABS).map(t=>{const b=document.createElement("button");b.textContent=TABS[t].nom+" ("+data[t].length+")";if(t===view)b.className="main";b.onclick=()=>{view=t;render()};return b}));
+  $("head").replaceChildren(...[...TABS[view].cols.map(c=>c[1]),""].map(l=>{const th=document.createElement("th");th.textContent=l;return th}));
+  const t=view;
+  $("body").replaceChildren(...data[t].map((r,n)=>{
+    const tr=document.createElement("tr");
+    for(const [k,,type] of TABS[t].cols){const td=document.createElement("td");td.textContent=type==="date"?fr(r[k]):r[k]||"";tr.append(td)}
+    const td=document.createElement("td"),b=document.createElement("button");b.textContent="Supprimer";
+    b.onclick=()=>{if(b.textContent!=="Confirmer"){b.textContent="Confirmer";return}data[t].splice(n,1);keep(t);render()};
+    td.append(b);tr.append(td);return tr;
+  }));
+}
+// Fabrique un vrai classeur .xlsx (archive ZIP sans compression)
+const enc=new TextEncoder();
+const crc=b=>{let c=~0;for(const x of b){c^=x;for(let i=0;i<8;i++)c=(c>>>1)^(0xEDB88320&-(c&1))}return ~c>>>0};
+function zip(files){
+  const out=[],dir=[];let off=0,size=0;
+  const head=a=>{const b=[];for(const [v,n] of a)for(let i=0;i<n;i++)b.push((v>>>(8*i))&255);return new Uint8Array(b)};
+  for(const [name,text] of files){
+    const n=enc.encode(name),d=enc.encode(text),c=crc(d);
+    const common=[[20,2],[0x800,2],[0,2],[0,2],[33,2],[c,4],[d.length,4],[d.length,4],[n.length,2],[0,2]];
+    const local=head([[0x04034b50,4],...common]);
+    const central=head([[0x02014b50,4],[20,2],...common,[0,2],[0,2],[0,2],[0,4],[off,4]]);
+    out.push(local,n,d);dir.push(central,n);off+=local.length+n.length+d.length;size+=central.length+n.length;
+  }
+  const end=head([[0x06054b50,4],[0,2],[0,2],[files.length,2],[files.length,2],[size,4],[off,4],[0,2]]);
+  return new Blob([...out,...dir,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+}
+const esc=s=>String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+function xlsx(){
+  const txt=(v,st)=>`<c t="inlineStr" s="${st||0}"><is><t>${esc(v)}</t></is></c>`;
+  const cell=(v,t)=>{
+    if(!v)return "<c/>";
+    if(t==="date"){const [y,m,d]=v.split("-").map(Number);return `<c s="1"><v>${(Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/864e5}</v></c>`}
+    return t==="number"?`<c><v>${Number(v)}</v></c>`:txt(v);
+  };
+  const sheet=t=>["<row>"+TABS[t].cols.map(c=>txt(c[1],2)).join("")+"</row>",...data[t].map(r=>"<row>"+TABS[t].cols.map(([k,,type])=>cell(r[k],type)).join("")+"</row>")].join("");
+  const ids=Object.keys(TABS);
+  const x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const main="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",pkg="http://schemas.openxmlformats.org/package/2006/relationships",ct="application/vnd.openxmlformats-officedocument.spreadsheetml.";
+  return zip([
+    ["[Content_Types].xml",`${x}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}sheet.main+xml"/>${ids.map((t,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${ct}worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="${ct}styles+xml"/></Types>`],
+    ["_rels/.rels",`${x}<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml",`${x}<workbook xmlns="${main}" xmlns:r="${rel}"><sheets>${ids.map((t,i)=>`<sheet name="${TABS[t].nom}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels",`${x}<Relationships xmlns="${pkg}">${ids.map((t,i)=>`<Relationship Id="rId${i+1}" Type="${rel}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")}<Relationship Id="rId9" Type="${rel}/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml",`${x}<styleSheet xmlns="${main}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf numFmtId="164" applyNumberFormat="1"/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>`],
+    ...ids.map((t,i)=>[`xl/worksheets/sheet${i+1}.xml`,`${x}<worksheet xmlns="${main}"><cols><col min="1" max="7" width="28" customWidth="1"/></cols><sheetData>${sheet(t)}</sheetData></worksheet>`])
+  ]);
+}
+// Lecture d'un classeur .xlsx : celui de l'application, ou le même réenregistré par Excel
+async function unzip(buf){
+  const v=new DataView(buf),u8=new Uint8Array(buf),dec=new TextDecoder(),files={};
+  let e=u8.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error("zip");
+  const n=v.getUint16(e+10,true);let p=v.getUint32(e+16,true);
+  for(let i=0;i<n;i++){
+    const method=v.getUint16(p+10,true),csize=v.getUint32(p+20,true),nl=v.getUint16(p+28,true),el=v.getUint16(p+30,true),cl=v.getUint16(p+32,true),lo=v.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nl));
+    const start=lo+30+v.getUint16(lo+26,true)+v.getUint16(lo+28,true),raw=u8.subarray(start,start+csize);
+    let bytes=raw;
+    if(method===8)bytes=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    else if(method!==0)throw new Error("zip");
+    files[name]=dec.decode(bytes);p+=46+nl+el+cl;
+  }
+  return files;
+}
+const NS_R="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const colNum=ref=>{let n=0;for(const c of ref.replace(/[0-9]/g,""))n=n*26+c.charCodeAt(0)-64;return n-1};
+function conv(val,type){
+  if(!val)return "";
+  if(type==="date"){
+    if(/^\d+(\.\d+)?$/.test(val))return new Date(Math.round(+val*864e5)+Date.UTC(1899,11,30)).toISOString().slice(0,10);
+    const m=val.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)return m[3]+"-"+m[2].padStart(2,"0")+"-"+m[1].padStart(2,"0");
+    return /^\d{4}-\d\d-\d\d/.test(val)?val.slice(0,10):"";
+  }
+  if(type==="number"){const n=Number(val.replace(",","."));return isNaN(n)?"":String(n)}
+  return val;
+}
+function readBook(files){
+  const dom=x=>new DOMParser().parseFromString(x,"application/xml");
+  const wb=dom(files["xl/workbook.xml"]||"<x/>"),rels=dom(files["xl/_rels/workbook.xml.rels"]||"<x/>");
+  const target={};for(const r of rels.getElementsByTagName("Relationship"))target[r.getAttribute("Id")]=r.getAttribute("Target");
+  const sst=[];if(files["xl/sharedStrings.xml"])for(const si of dom(files["xl/sharedStrings.xml"]).getElementsByTagName("si"))sst.push([...si.getElementsByTagName("t")].map(t=>t.textContent).join(""));
+  const byName=Object.fromEntries(Object.keys(TABS).map(t=>[TABS[t].nom,t]));
+  const res={found:{},recognized:0,extra:0};
+  for(const sh of wb.getElementsByTagName("sheet")){
+    const t=byName[sh.getAttribute("name")];
+    if(!t){res.extra++;continue}
+    let path=(target[sh.getAttributeNS(NS_R,"id")]||"").replace(/^\//,"");if(!path.startsWith("xl/"))path="xl/"+path;
+    if(!files[path])continue;
+    res.recognized++;
+    const cols=TABS[t].cols,rows=[];let idx=0;
+    for(const row of dom(files[path]).getElementsByTagName("row")){
+      if(idx++===0)continue;
+      const r={};let pos=0;
+      for(const c of row.getElementsByTagName("c")){
+        const i=c.hasAttribute("r")?colNum(c.getAttribute("r")):pos;pos=i+1;
+        if(!(i>=0&&i<cols.length))continue;
+        const type=c.getAttribute("t"),v=c.getElementsByTagName("v")[0];
+        let val="";
+        if(type==="inlineStr")val=[...c.getElementsByTagName("t")].map(x=>x.textContent).join("");
+        else if(v)val=type==="s"?(sst[+v.textContent]??""):v.textContent;
+        r[cols[i][0]]=conv(val.trim(),cols[i][2]);
+      }
+      if(Object.values(r).some(Boolean))rows.push(r);
+    }
+    res.found[t]=rows;
+  }
+  return res;
+}
+const readFile=async blob=>readBook(await unzip(await blob.arrayBuffer()));
+const key=(t,r)=>JSON.stringify(TABS[t].cols.map(([k])=>String(r[k]??"").trim()));
+function merge(found){
+  // compare ligne à ligne : deux lignes identiques dans le fichier restent deux lignes
+  let added=0;
+  for(const t in TABS){
+    const left=new Map();let n=0;
+    for(const r of data[t]){const k=key(t,r);left.set(k,(left.get(k)||0)+1)}
+    for(const r of found[t]||[]){
+      const k=key(t,r);
+      if(left.get(k)>0)left.set(k,left.get(k)-1);else{data[t].push(r);n++}
+    }
+    if(n){keep(t);added+=n}
+  }
+  return added;
+}
+$("import").onclick=()=>$("importfile").click();
+$("importfile").onchange=async e=>{
+  const f=e.target.files[0];e.target.value="";if(!f)return;
+  try{
+    const b=await readFile(f);
+    if(!b.recognized)throw new Error("inconnu");
+    const n=merge(b.found);render();
+    const msg=n?"✔ "+n+" ligne(s) reprise(s) depuis « "+f.name+" », ajoutées à celles déjà présentes.":"Aucune nouvelle ligne : tout était déjà dans l'application.";
+    note(msg,"ok");
+  }catch(err){note("Ce fichier n'a pas pu être lu. Il doit avoir été créé par cette application.","err")}
+};
+$("export").onclick=()=>{
+  if(!total()){note("Aucune ligne à télécharger.","info");return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(xlsx());
+  const nom="suivi-activite-"+today()+".xlsx";a.download=nom;document.body.append(a);a.click();a.remove();setUnsaved(0);
+  note("✔ Téléchargement lancé : « "+nom+" » (dossier Téléchargements de votre appareil). Si le fichier n'apparaît pas, vérifiez les téléchargements de votre navigateur.","ok");
+};
+render();
+
+// Mise à jour d'un même fichier Excel (Chrome et Edge sur ordinateur)
+const MOBILE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||!!(navigator.userAgentData&&navigator.userAgentData.mobile);
+const API=!!window.showSaveFilePicker,WAIT=15000,ASK=20000;
+const PKEY="registre-non-enregistre";let unsaved=0;try{unsaved=+localStorage.getItem(PKEY)||0}catch(e){}
+function setUnsaved(n){
+  unsaved=n;try{localStorage.setItem(PKEY,String(n))}catch(e){}
+  const u=$("unsaved");u.hidden=!n;u.textContent="⚠ "+n+" modification(s) pas encore enregistrée(s) dans un fichier Excel. Téléchargez votre fichier"+(API?" ou mettez-le à jour":"")+".";
+}
+let file=null,stamp=0,busy=false,dirty=false,toastTimer=0;
+function note(text,type="info"){
+  const n=$("filenote"),t=$("toast");
+  n.textContent=text;n.className="note "+type;n.hidden=!text;
+  clearTimeout(toastTimer);
+  if(!text){t.hidden=true;return}
+  $("toasttext").textContent=text;t.className="toast "+type;t.hidden=false;
+  if(type==="ok")toastTimer=setTimeout(()=>t.hidden=true,8000);
+}
+$("toastx").onclick=()=>$("toast").hidden=true;
+const limit=(p,ms,step)=>new Promise((ok,ko)=>{const t=setTimeout(()=>ko(Object.assign(new Error("timeout"),{step})),ms);Promise.resolve(p).then(v=>{clearTimeout(t);ok(v)},e=>{clearTimeout(t);ko(e)})});
+function ask(title,text,okLabel){
+  return new Promise(res=>{
+    $("mt").textContent=title;$("mp").textContent=text;$("mok").textContent=okLabel;$("modal").hidden=false;$("mok").focus();
+    const key=e=>{if(e.key==="Escape")done(false)};
+    const done=v=>{$("modal").hidden=true;document.removeEventListener("keydown",key);res(v)};
+    document.addEventListener("keydown",key);
+    $("mok").onclick=()=>done(true);$("mno").onclick=()=>done(false);
+  });
+}
+const store=mode=>new Promise((ok,ko)=>{const q=indexedDB.open(KEY,1);q.onupgradeneeded=()=>q.result.createObjectStore("f");q.onsuccess=()=>ok(q.result.transaction("f",mode).objectStore("f"));q.onerror=ko});
+const remember=()=>store("readwrite").then(o=>o.put({file,stamp},"x")).catch(()=>{});
+function showChosen(){
+  if(!API)return;
+  const c=$("chosen");c.hidden=false;
+  c.textContent=file?"Fichier choisi : « "+file.name+" »":"Aucun fichier choisi. Choisissez-en un, puis utilisez « Mettre à jour mon Excel » après avoir enregistré vos lignes.";
+}
+async function attach(){
+  try{
+    let cur=null;try{cur=await limit(file.getFile(),WAIT,"lecture du fichier")}catch(e){if(e.name!=="NotFoundError")throw e}
+    let n=0;
+    if(cur&&cur.size){
+      let b;try{b=await limit(readFile(cur),WAIT,"lecture du fichier")}catch(e){if(e.message==="timeout")throw e;b=null}
+      if(!b||!b.recognized||b.extra){file=null;showChosen();remember();note("Ce fichier contient autre chose que les lignes de cette application : il n'a pas été retenu. Choisissez un nouveau fichier vide.","err");return}
+      n=merge(b.found);render();stamp=cur.lastModified;remember();
+    }
+    note("Fichier choisi : « "+file.name+" »."+(n?" "+n+" ligne(s) reprise(s) depuis ce fichier.":"")+" Rien n'est encore écrit : touchez « Mettre à jour mon Excel » pour l'enregistrer.","ok");
+  }catch(e){note("Le fichier choisi n'a pas pu être lu : "+(e.message==="timeout"?"le navigateur n'a pas répondu.":"réessayez."),"err")}
+}
+async function sync(pre=""){
+  if(!API)return;
+  if(!file){note("Aucun fichier Excel choisi : la ligne reste dans l'application. Pensez à télécharger votre fichier Excel.","info");return}
+  if(busy){dirty=true;return}
+  busy=true;let step="autorisation d'accès au fichier";
+  try{
+    const go=x=>{step=x;note("Mise à jour de « "+file.name+" » en cours… (étape : "+x+")","info")};
+    go(step);
+    let perm="prompt";try{perm=await limit(file.queryPermission({mode:"readwrite"}),WAIT,step)}catch(e){}
+    if(perm!=="granted")perm=await limit(file.requestPermission({mode:"readwrite"}),ASK,step);
+    if(perm!=="granted"){note("Excel non mis à jour : l'accès au fichier a été refusé. Touchez « Mettre à jour mon Excel » et autorisez-le.","err");return}
+    go("lecture du fichier");
+    let current=null;try{current=await limit(file.getFile(),WAIT,step)}catch(e){if(e.name!=="NotFoundError")throw e}
+    let reprises=0;
+    if(current&&current.size&&current.lastModified!==stamp){
+      // le fichier contient peut-être des lignes que l'application ne connaît pas (données effacées, autre navigateur) : on les reprend avant d'écrire
+      let b;try{b=await limit(readFile(current),WAIT,step)}catch(e){if(e.message==="timeout")throw e;b=null}
+      if(!b||!b.recognized||b.extra){note("Rien n'a été écrit : « "+file.name+" » contient autre chose que les lignes de cette application. Choisissez un nouveau fichier vide.","err");return}
+      reprises=merge(b.found);render();
+    }
+    go("écriture du fichier");
+    const w=await limit(file.createWritable(),WAIT,step);
+    await limit(w.write(xlsx()),WAIT,step);await limit(w.close(),WAIT,step);
+    note((pre?pre+" ":"")+"✔ Fichier « "+file.name+" » mis à jour à "+new Date().toLocaleTimeString("fr-FR")+" ("+total()+" ligne(s))."+(reprises?" "+reprises+" ligne(s) du fichier ont été reprises dans l'application, rien n'a été perdu.":""),"ok");
+    setUnsaved(0);
+    try{stamp=(await limit(file.getFile(),WAIT,"")).lastModified}catch(e){stamp=0}
+    remember();
+  }catch(e){
+    note(e.message==="timeout"?(e.step==="autorisation d'accès au fichier"?"Le navigateur n'a pas répondu à la demande d'accès au fichier. Touchez « Choisir le fichier à mettre à jour », choisissez de nouveau le même fichier, puis « Mettre à jour mon Excel ». Sinon, utilisez « Télécharger mon fichier Excel ».":"La mise à jour n'a pas abouti : le navigateur n'a pas répondu à l'étape « "+e.step+" ». Utilisez « Télécharger mon fichier Excel » pour ne rien perdre."):"Excel non mis à jour. Le fichier est probablement encore ouvert dans Excel : fermez-le, puis touchez « Mettre à jour mon Excel ».","err");
+  }finally{busy=false;if(dirty){dirty=false;sync()}}
+}
+if(API){
+  $("link").hidden=$("update").hidden=$("closehint").hidden=false;
+  $("link").onclick=async()=>{
+    try{file=await showSaveFilePicker({suggestedName:"indicateurs.xlsx",types:[{description:"Excel",accept:{"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":[".xlsx"]}}]})}catch(e){return}
+    stamp=0;showChosen();remember();await attach();
+  };
+  $("update").onclick=async()=>{
+    if(!file){$("link").click();return}
+    const ok=await ask("Mettre à jour votre fichier Excel ?","Le fichier « "+file.name+" » va être mis à jour avec "+total()+" ligne(s) provenant de l'application. Les lignes qu'il contient déjà sont reprises dans l'application avant l'écriture : rien n'est perdu. Le fichier doit être fermé dans Excel, sinon la mise à jour échouera.","Valider");
+    if(ok)sync();else note("Mise à jour annulée.","info");
+  };
+  (async()=>{try{const q=(await store("readonly")).get("x");q.onsuccess=()=>{if(q.result){file=q.result.file;stamp=q.result.stamp}showChosen()};q.onerror=showChosen}catch(e){showChosen()}})();
+}else{
+  const c=$("chosen");c.hidden=false;
+  c.textContent="Ce navigateur ne permet pas de mettre à jour un même fichier : utilisez « Télécharger mon fichier Excel »."
+}
+setUnsaved(unsaved);
+</script></body></html>
